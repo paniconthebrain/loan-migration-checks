@@ -7,5 +7,5 @@ WITH loaded AS (
 )
 SELECT g.source, g.table_name, g.rows_read, COALESCE(l.n, 0) AS loaded, g.duplicates, g.rejected
 FROM load_log g
-LEFT JOIN loaded l USING (source, table_name)
+LEFT JOIN loaded l ON l.source = g.source AND l.table_name = g.table_name
 WHERE g.rows_read <> COALESCE(l.n, 0) + g.duplicates + g.rejected;

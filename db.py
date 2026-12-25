@@ -25,9 +25,9 @@ def mssql():
 
     # CREATE DATABASE cannot run inside a transaction, so autocommit is on here.
     admin = _retry(lambda: connect("master", autocommit=True), "MSSQL")
-    admin.cursor().execute("IF DB_ID('legacy') IS NULL CREATE DATABASE legacy")
+    admin.cursor().execute("IF DB_ID('loans') IS NULL CREATE DATABASE loans")
     admin.close()
-    return _retry(lambda: connect("legacy"), "MSSQL")
+    return _retry(lambda: connect("loans"), "MSSQL")
 
 
 def mysql():
@@ -37,4 +37,4 @@ def mysql():
 
 def postgres():
     return _retry(lambda: psycopg.connect(host="127.0.0.1", user="postgres",
-                                          password=PASSWORD, dbname="loans"), "PostgreSQL")
+                                          password=PASSWORD, dbname="legacy"), "PostgreSQL")

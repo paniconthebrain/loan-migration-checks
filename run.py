@@ -1,4 +1,4 @@
-"""Fill two old databases, migrate them to PostgreSQL, check the result, write a report."""
+"""Fill two old databases, migrate them to MSSQL, check the result, write a report."""
 import argparse
 import csv
 import sys
@@ -14,8 +14,8 @@ ROOT = Path(__file__).parent
 
 # name: (connect, loan number prefix, how that system writes dates)
 SOURCES = {
-    "MSSQL": (db.mssql, "KTM", "%d/%m/%Y"),
-    "MySQL": (db.mysql, "PKR", "%Y-%m-%d"),
+    "MySQL": (db.mysql, "KTM", "%d/%m/%Y"),
+    "PostgreSQL": (db.postgres, "PKR", "%Y-%m-%d"),
 }
 
 
@@ -40,6 +40,11 @@ def read_source(connection):
     return loans, cursor.fetchall()
 
 
+def query(target, path):
+    target.execute(path.read_text(encoding="utf-8"))
+    return target.fetchall()
+
+
 def load(target, source, table, raw, cleaner, date_format):
     good, duplicates, rejected = clean_rows(raw, cleaner, date_format)
     marks = ", ".join(["%s"] * (len(good[0]) + 1))
@@ -56,7 +61,7 @@ def load(target, source, table, raw, cleaner, date_format):
 def write_report(folder, run_date, totals, planted, found):
     names = ["duplicates", "rejected", *sorted(p.stem for p in (ROOT / "checks").glob("*.sql"))]
     lines = [f"# {run_date}", "",
-             f"{totals['rows']:,} rows read from MSSQL and MySQL. All of them are accounted for.", "",
+             f"{totals['rows']:,} rows read from MySQL and PostgreSQL, and moved to MSSQL. All of them are accounted for.", "",
              "| Problem | Planted | Found |", "| --- | ---: | ---: |"]
     lines += [f"| {n.replace('_', ' ').capitalize()} | {planted[n]} | {found[n]} |" for n in names]
     folder.mkdir(exist_ok=True)
@@ -77,8 +82,9 @@ def write_report(folder, run_date, totals, planted, found):
 
 def main(run_date, folder=ROOT / "reports"):
     planted, totals = Counter(), Counter()
-    with db.postgres() as connection, connection.cursor() as target:
-        target.execute((ROOT / "schema.sql").read_text())
+    with db.mssql() as connection:
+        target = connection.cursor()
+        target.execute((ROOT / "schema.sql").read_text(encoding="utf-8"))
         for source, (connect, prefix, date_format) in SOURCES.items():
             loans, repayments, errors = make_branch(prefix, date_format, run_date)
             planted += errors
@@ -89,13 +95,14 @@ def main(run_date, folder=ROOT / "reports"):
             totals += load(target, source, "loans", raw_loans, clean_loan, date_format)
             totals += load(target, source, "repayments", raw_repayments, clean_repayment, date_format)
 
-        lost = target.execute((ROOT / "reconcile.sql").read_text()).fetchall()
+        lost = query(target, ROOT / "reconcile.sql")
         if lost:
             sys.exit(f"Rows went missing in the migration: {lost}")
+        connection.commit()
 
         found = Counter(duplicates=totals["duplicates"], rejected=totals["rejected"])
         for check in sorted((ROOT / "checks").glob("*.sql")):
-            found[check.stem] = len(target.execute(check.read_text()).fetchall())
+            found[check.stem] = len(query(target, check))
 
     lines, names = write_report(folder, run_date, totals, planted, found)
     print("\n".join(lines))

@@ -16,5 +16,5 @@ services:
     image: postgres:17
     environment:
       POSTGRES_PASSWORD: "Local_only_1"
-      POSTGRES_DB: loans
+      POSTGRES_DB: legacy
     ports: ["5432:5432"]
